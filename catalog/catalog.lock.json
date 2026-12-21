@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "skills": {
+    "code-review": {
+      "repository": "mattpocock/skills",
+      "path": "skills/engineering/code-review",
+      "resolvedRef": "refs/tags/v1.3.2",
+      "commit": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+      "tree": "a8ef561571acbb611de8ff19ba6da75b197c63a8",
+      "lockedAt": "2026-12-21T00:58:14Z",
+      "digest": "sha256:695e432e8bda47ddb14dec7d62c292a1e0bd5900bda6b1a2b17eaac05ab68420"
+    },
+    "domain-modeling": {
+      "repository": "mattpocock/skills",
+      "path": "skills/engineering/domain-modeling",
+      "resolvedRef": "refs/tags/v1.3.2",
+      "commit": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+      "tree": "ea30ee454ba264543dbe40737973b1a5afb9f0e6",
+      "lockedAt": "2026-12-21T00:58:15Z",
+      "digest": "sha256:3cce9b0f531d6bc812f2f145c23d26660a629811667d50603db15e0805c1c664"
+    },
+    "gh-stack": {
+      "repository": "github/gh-stack",
+      "path": "skills/gh-stack",
+      "resolvedRef": "refs/tags/v0.3.0",
+      "commit": "2a49e6751238633db504655d8a8eba3e433e827d",
+      "tree": "1f58c48379bc9fcab68e8a37cb41aad3ad937419",
+      "lockedAt": "2026-12-21T00:58:15Z",
+      "digest": "sha256:c2f432d7470b4d85bb9bf09e8469abea16772d84ddce1a8545eca6c54ae80505"
+    },
+    "grill-with-docs": {
+      "repository": "mattpocock/skills",
+      "path": "skills/engineering/grill-with-docs",
+      "resolvedRef": "refs/tags/v1.3.2",
+      "commit": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+      "tree": "eedaf2562c83155115e9c649fa3ecaac2e10e81d",
+      "lockedAt": "2026-12-21T00:58:16Z",
+      "digest": "sha256:69a655c397221c576b89c46e7747998b3e92c43aaba591513f471ba470c86b03"
+    },
+    "grilling": {
+      "repository": "mattpocock/skills",
+      "path": "skills/productivity/grilling",
+      "resolvedRef": "refs/tags/v1.3.2",
+      "commit": "d1478fcb140db0b93c0c8df17bcfd311844749d0",
+      "tree": "f551b6e0d219fdda0b6abf277f8f915b3127d1e9",
+      "lockedAt": "2026-12-21T00:58:16Z",
+      "digest": "sha256:05425f4bc0357f54b610a9d515ed43bf0ceb62602e9f96b851be5cb1cd184b27"
+    },
+    "unslop": {
+      "repository": "cursor/plugins",
+      "path": "pstack/skills/unslop",
+      "ref": "main",
+      "resolvedRef": "refs/heads/main",
+      "commit": "6e5454d3122958dd6a90e7299668a37cf2440ec3",
+      "tree": "3319d5baa095167501a128703a008446dd099d0c",
+      "lockedAt": "2026-12-21T00:58:16Z",
+      "digest": "sha256:82f09e3aa2504d05c7bb26e993bd255f2a6564ff19b8c5e9dd370b4b5e3ff469"
+    }
+  }
+}
