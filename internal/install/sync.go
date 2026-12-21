@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"reflect"
 	"slices"
 	"time"
 
@@ -80,7 +81,7 @@ func Sync(ctx context.Context, c *catalog.Catalog, d *Destination, o Options) er
 		var files []render.File
 		if !locked {
 			var err error
-			if entry, files, err = resolve(ctx, client, name, c.Skills[name], o.Now()); err != nil {
+			if entry, files, err = relock(ctx, client, c, name, o.Now()); err != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
 			lock[name] = entry
@@ -98,14 +99,14 @@ func Sync(ctx context.Context, c *catalog.Catalog, d *Destination, o Options) er
 			continue
 		}
 		if files == nil {
-			if files, err = readLocked(ctx, client, name, entry); err != nil {
+			if files, err = renderLocked(ctx, client, c, name); err != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
 		}
 		ch := change{name: name, action: add, condition: condition, files: files, commit: entry.Commit}
 		if condition != Missing {
 			ch.action, ch.before = update, render.Digest(before)
-			if ch.diff, err = render.Diff(ctx, name, before, files); err != nil {
+			if ch.diff, err = render.Diff(ctx, render.Side{Label: "installed/" + name, Files: before}, render.Side{Label: "updated/" + name, Files: files}); err != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
 		}
@@ -166,7 +167,7 @@ func Sync(ctx context.Context, c *catalog.Catalog, d *Destination, o Options) er
 		accepted = append(accepted, ch)
 	}
 
-	if !maps.Equal(lock, c.Lock) {
+	if !reflect.DeepEqual(lock, c.Lock) {
 		if err := c.SaveLock(lock); err != nil {
 			return err
 		}
@@ -212,38 +213,6 @@ func (d *Destination) apply(ch change) error {
 	return d.replace(ch.name, ch.files, ch.commit)
 }
 
-func resolve(ctx context.Context, client *source.Client, name string, s catalog.Source, now time.Time) (catalog.Locked, []render.File, error) {
-	ref, commit, err := client.Resolve(ctx, s.Repository, s.Ref)
-	if err != nil {
-		return catalog.Locked{}, nil, err
-	}
-	tree, files, err := client.Read(ctx, s.Repository, commit, s.Path)
-	if err != nil {
-		return catalog.Locked{}, nil, err
-	}
-	if err := render.Validate(name, files); err != nil {
-		return catalog.Locked{}, nil, err
-	}
-	return catalog.Locked{
-		Source: s, ResolvedRef: ref, Commit: commit, Tree: tree,
-		LockedAt: now.UTC().Truncate(time.Second), Digest: render.Digest(files),
-	}, files, nil
-}
-
-func readLocked(ctx context.Context, client *source.Client, name string, l catalog.Locked) ([]render.File, error) {
-	tree, files, err := client.Read(ctx, l.Repository, l.Commit, l.Path)
-	if err != nil {
-		return nil, err
-	}
-	if err := render.Validate(name, files); err != nil {
-		return nil, err
-	}
-	if tree != l.Tree || render.Digest(files) != l.Digest {
-		return nil, fmt.Errorf("content at %s does not match the lockfile", l.Commit)
-	}
-	return files, nil
-}
-
 func blockedError(names []string) error {
 	if len(names) == 0 {
 		return nil
@@ -275,6 +244,9 @@ func List(c *catalog.Catalog, d *Destination) ([]Status, error) {
 		s := Status{Name: name, Condition: condition, Commit: entry.Commit}
 		if !locked {
 			s.Note = "not locked"
+			if pinned, ok := c.Pinned(name); ok {
+				s.Commit, s.Note = pinned.Commit, "patches changed"
+			}
 		}
 		list = append(list, s)
 	}

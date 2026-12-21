@@ -22,14 +22,21 @@ import (
 const usage = `Usage:
   skilt status [--catalog DIR]
   skilt sync [NAME...] [--catalog DIR] [--dry-run] [--force]
+  skilt diff NAME [--catalog DIR]
+  skilt patch NAME [--catalog DIR]
+  skilt patch NAME --save DIR [--title TITLE] [--catalog DIR]
 
 status  compares installed skills with the lockfile, without the network
 sync    makes ~/.agents/skills match the catalog and lockfile; it asks before
         updating or removing an installed skill
+diff    shows local edits to an installed skill
+patch   creates a copy of a skill to edit, or saves the edits as a patch
 
   --catalog DIR  catalog directory (default $SKILT_CATALOG or ~/.config/skilt)
   --dry-run      show what would change
   --force        do not ask, even when local edits would be lost
+  --save DIR     save the edits made in DIR, a copy created by skilt patch
+  --title TITLE  name of the new patch, such as shorter-intro (default edits)
 `
 
 var errUsage = errors.New("invalid usage")
@@ -59,8 +66,12 @@ func run(ctx context.Context, args []string, in io.Reader, interactive bool, out
 	flags.SetOutput(io.Discard)
 	dir := flags.String("catalog", os.Getenv("SKILT_CATALOG"), "")
 	var dryRun, force bool
+	var save, title string
 	switch command {
-	case "status":
+	case "status", "diff":
+	case "patch":
+		flags.StringVar(&save, "save", "", "")
+		flags.StringVar(&title, "title", "", "")
 	case "sync":
 		flags.BoolVar(&dryRun, "dry-run", false, "")
 		flags.BoolVar(&force, "force", false, "")
@@ -89,6 +100,12 @@ func run(ctx context.Context, args []string, in io.Reader, interactive bool, out
 	if command == "status" && len(names) > 0 {
 		return fmt.Errorf("%w: status takes no names", errUsage)
 	}
+	if (command == "diff" || command == "patch") && len(names) != 1 {
+		return fmt.Errorf("%w: %s takes one name", errUsage, command)
+	}
+	if title != "" && save == "" {
+		return fmt.Errorf("%w: --title needs --save", errUsage)
+	}
 
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -101,6 +118,9 @@ func run(ctx context.Context, args []string, in io.Reader, interactive bool, out
 	if err != nil {
 		return err
 	}
+	if command == "patch" {
+		return patch(ctx, c, names[0], save, title, out)
+	}
 	d, err := install.Open(home)
 	if err != nil {
 		return err
@@ -109,11 +129,36 @@ func run(ctx context.Context, args []string, in io.Reader, interactive bool, out
 	if command == "status" {
 		return status(c, d, out)
 	}
+	if command == "diff" {
+		text, err := install.LocalDiff(ctx, c, d, names[0])
+		fmt.Fprint(out, text)
+		return err
+	}
 	o := install.Options{Names: names, DryRun: dryRun, Out: out, Now: time.Now}
 	if !force {
 		o.Confirm = prompt(ctx, in, interactive, out)
 	}
 	return install.Sync(ctx, c, d, o)
+}
+
+func patch(ctx context.Context, c *catalog.Catalog, name, save, title string, out io.Writer) error {
+	if save == "" {
+		dir, err := install.EditPatch(ctx, c, name)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "Edit the files in %s\nthen run: skilt patch %s --save %s\n", dir, name, dir)
+		return nil
+	}
+	if title == "" {
+		title = "edits"
+	}
+	file, err := install.SavePatch(ctx, c, name, save, title)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Saved %s\nRun skilt sync %s to install it.\n", file, name)
+	return nil
 }
 
 func status(c *catalog.Catalog, d *install.Destination, out io.Writer) error {

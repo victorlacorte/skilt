@@ -2,17 +2,16 @@
 package source
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/victorlacorte/skilt/internal/git"
 	"github.com/victorlacorte/skilt/internal/render"
 )
 
@@ -81,7 +80,7 @@ func (c *Client) listRefs(ctx context.Context, repository string) (map[string]st
 	if refs, ok := c.refs[repository]; ok {
 		return refs, nil
 	}
-	out, err := git(ctx, "", "ls-remote", remoteURL(repository), "HEAD", "refs/heads/*", "refs/tags/*")
+	out, err := git.Run(ctx, "", "ls-remote", remoteURL(repository), "HEAD", "refs/heads/*", "refs/tags/*")
 	if err != nil {
 		return nil, err
 	}
@@ -134,12 +133,12 @@ func (c *Client) Read(ctx context.Context, repository, commit, dir string) (tree
 	if dir != "." {
 		spec = commit + ":" + dir
 	}
-	out, err := git(ctx, repo, "rev-parse", "--verify", "--quiet", "--end-of-options", spec)
+	out, err := git.Run(ctx, repo, "rev-parse", "--verify", "--quiet", "--end-of-options", spec)
 	if err != nil {
 		return "", nil, fmt.Errorf("%s has no %q at %s", repository, dir, commit)
 	}
 	tree = strings.TrimSpace(string(out))
-	out, err = git(ctx, repo, "ls-tree", "-r", "-z", tree)
+	out, err = git.Run(ctx, repo, "ls-tree", "-r", "-z", tree)
 	if err != nil {
 		return "", nil, fmt.Errorf("%s: %q is not a directory: %w", repository, dir, err)
 	}
@@ -158,7 +157,7 @@ func (c *Client) Read(ctx context.Context, repository, commit, dir string) (tree
 		default:
 			return "", nil, fmt.Errorf("%s: %q is a symlink or submodule, which is not supported", repository, name)
 		}
-		if f.Data, err = git(ctx, repo, "cat-file", "blob", fields[2]); err != nil {
+		if f.Data, err = git.Run(ctx, repo, "cat-file", "blob", fields[2]); err != nil {
 			return "", nil, err
 		}
 		files = append(files, f)
@@ -179,33 +178,12 @@ func (c *Client) fetch(ctx context.Context, repository, commit string) (string, 
 		c.tmp = tmp
 	}
 	repo := filepath.Join(c.tmp, strconv.Itoa(len(c.repos)))
-	if _, err := git(ctx, "", "init", "--quiet", "--bare", repo); err != nil {
+	if _, err := git.Run(ctx, "", "init", "--quiet", "--bare", repo); err != nil {
 		return "", err
 	}
-	if _, err := git(ctx, repo, "fetch", "--quiet", "--depth=1", "--no-tags", remoteURL(repository), commit); err != nil {
+	if _, err := git.Run(ctx, repo, "fetch", "--quiet", "--depth=1", "--no-tags", remoteURL(repository), commit); err != nil {
 		return "", err
 	}
 	c.repos[key] = repo
 	return repo, nil
-}
-
-func git(ctx context.Context, repo string, args ...string) ([]byte, error) {
-	command := args[0]
-	if repo != "" {
-		args = append([]string{"--git-dir=" + repo}, args...)
-	}
-	cmd := exec.CommandContext(ctx, "git", args...)
-	// Set when skilt runs from a Git hook, and would point Git at that repository.
-	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
-		name, _, _ := strings.Cut(kv, "=")
-		return slices.Contains([]string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"}, name)
-	})
-	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0")
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("git %s: %w: %s", command, err, strings.TrimSpace(stderr.String()))
-	}
-	return out, nil
 }

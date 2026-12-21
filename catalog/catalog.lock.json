@@ -54,7 +54,13 @@
       "commit": "6e5454d3122958dd6a90e7299668a37cf2440ec3",
       "tree": "3319d5baa095167501a128703a008446dd099d0c",
       "lockedAt": "2026-12-21T00:58:16Z",
-      "digest": "sha256:82f09e3aa2504d05c7bb26e993bd255f2a6564ff19b8c5e9dd370b4b5e3ff469"
+      "patches": [
+        {
+          "name": "0001-codex-metadata.patch",
+          "sha256": "32f99a6e970e2480548499b6ba035daaed433a5ebaf7517353e00b97e74ee1e8"
+        }
+      ],
+      "digest": "sha256:b164224944528d3669f01a4fa526eb102823152e034c233bc227f856304c6a9c"
     }
   }
 }

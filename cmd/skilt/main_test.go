@@ -310,7 +310,6 @@ func TestInvalidInput(t *testing.T) {
 		{`"x": {"repository": "acme/skills", "path": "../a"}`, "invalid path"},
 		{`"x": {"repository": "acme/skills", "path": "a", "ref": "-x"}`, "invalid ref"},
 		{`"x": {"repository": "acme/skills", "path": "a", "extra": 1}`, "unknown field"},
-		{`"x": {"repository": "acme/skills", "path": "skills/review"}`, "another name"},
 		{`"review": {"repository": "acme/skills", "path": "gone"}`, "has no"},
 		{`"review": {"repository": "acme/skills", "path": "skills/review", "ref": "gone"}`, "no tag or branch"},
 	} {
@@ -321,8 +320,156 @@ func TestInvalidInput(t *testing.T) {
 	e.fails(`missing "skills"`, "", "sync", "--force")
 }
 
-func TestPatchesAreNotSilentlyIgnored(t *testing.T) {
+func (e *env) patches() string { return filepath.Join(e.catalog, "patches/review") }
+
+// edit runs skilt patch and returns the directory to edit.
+func (e *env) edit() string {
+	e.t.Helper()
+	out := e.ok("", "patch", "review")
+	dir, _, ok := strings.Cut(strings.TrimPrefix(out, "Edit the files in "), "\n")
+	if !ok {
+		e.t.Fatalf("got %q", out)
+	}
+	e.t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
+
+func TestPatchWorkflow(t *testing.T) {
 	e := newEnv(t)
-	e.write(filepath.Join(e.catalog, "patches/review/0001-x.patch"), "")
-	e.fails("not supported yet", "", "sync")
+	e.fails("run skilt sync first", "", "patch", "review")
+	e.write(filepath.Join(e.upstream, "skills/review/old.md"), "old\n")
+	first := e.release("one\ntwo\nthree", "v1.0.1")
+	e.ok("", "sync")
+	e.release("new upstream", "v2.0.0")
+
+	// Change, add (executable, binary, and ignored by Git) and delete files.
+	dir := e.edit()
+	e.write(filepath.Join(dir, "SKILL.md"), "---\nname: review\n---\none\nTWO \nthree\n")
+	e.write(filepath.Join(dir, "scripts/run.sh"), "#!/bin/sh\n")
+	if err := os.Chmod(filepath.Join(dir, "scripts/run.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	e.write(filepath.Join(dir, "logo.bin"), "\x00\x01\xff")
+	e.write(filepath.Join(dir, ".gitignore"), "logo.bin\n")
+	e.write(filepath.Join(dir, ".DS_Store"), "junk")
+	if err := os.Remove(filepath.Join(dir, "old.md")); err != nil {
+		t.Fatal(err)
+	}
+	contains(t, e.ok("", "patch", "review", "--save", dir, "--title", "louder"), "0001-louder.patch")
+	contains(t, e.ok("", "status"), "patches changed")
+	e.fails("patches of review changed", "", "patch", "review", "--save", dir)
+
+	out := e.ok("y\n", "sync")
+	contains(t, out, "+TWO")
+	installed := filepath.Dir(e.skill())
+	contains(t, e.read(e.skill()), "TWO \n")
+	if got := e.read(filepath.Join(installed, "logo.bin")); got != "\x00\x01\xff" {
+		t.Fatalf("got %q", got)
+	}
+	info, err := os.Stat(filepath.Join(installed, "scripts/run.sh"))
+	if err != nil || info.Mode()&0o100 == 0 {
+		t.Fatalf("not executable: %v %v", info, err)
+	}
+	for _, name := range []string{"old.md", ".DS_Store", ".git"} {
+		if _, err := os.Stat(filepath.Join(installed, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s is installed", name)
+		}
+	}
+	contains(t, e.ok("", "status"), "ok")
+	contains(t, e.read(e.lock()), first) // A patch does not move the commit.
+	contains(t, e.read(e.lock()), "0001-louder.patch")
+
+	// The second patch stacks on the first.
+	dir = e.edit()
+	contains(t, e.read(filepath.Join(dir, "SKILL.md")), "TWO")
+	e.write(filepath.Join(dir, "SKILL.md"), "---\nname: review\n---\none\nTHREE\nthree\n")
+	contains(t, e.ok("", "patch", "review", "--save", dir), "0002-edits.patch")
+	e.ok("y\n", "sync")
+	contains(t, e.read(e.skill()), "THREE")
+
+	// Without patches, sync goes back to upstream at the same commit.
+	if err := os.RemoveAll(filepath.Join(e.catalog, "patches")); err != nil {
+		t.Fatal(err)
+	}
+	e.ok("y\n", "sync")
+	contains(t, e.read(e.skill()), "two")
+	contains(t, e.read(filepath.Join(installed, "old.md")), "old")
+}
+
+func TestPatchSaveRefusals(t *testing.T) {
+	e := newEnv(t)
+	e.ok("", "sync")
+	e.fails("not created by skilt patch", "", "patch", "review", "--save", t.TempDir())
+	dir := e.edit()
+	e.fails("no edits", "", "patch", "review", "--save", dir)
+	e.write(filepath.Join(dir, "SKILL.md"), "no frontmatter\n")
+	e.fails("no frontmatter", "", "patch", "review", "--save", dir)
+	e.write(filepath.Join(dir, "SKILL.md"), "---\nname: review\n---\nx\n")
+	e.fails("invalid patch title", "", "patch", "review", "--save", dir, "--title", "../x")
+	if _, err := os.Stat(e.patches()); !os.IsNotExist(err) {
+		t.Fatalf("wrote a patch: %v", err)
+	}
+}
+
+func TestPatchThatDoesNotApply(t *testing.T) {
+	e := newEnv(t)
+	e.ok("", "sync")
+	lock := e.read(e.lock())
+	e.write(filepath.Join(e.patches(), "0001-bad.patch"), "--- a/SKILL.md\n+++ b/SKILL.md\n@@ -4 +4 @@\n-other\n+mine\n")
+	e.fails("patch 0001-bad.patch does not apply", "", "sync", "--force")
+	contains(t, e.read(e.skill()), "one")
+	if e.read(e.lock()) != lock {
+		t.Fatal("the lock changed")
+	}
+}
+
+func TestPatchDirectoryIsStrict(t *testing.T) {
+	e := newEnv(t)
+	for file, want := range map[string]string{
+		"patches/review/fix.patch":   "must be named like",
+		"patches/other/0001-x.patch": "no skill named",
+	} {
+		e.write(filepath.Join(e.catalog, file), "x")
+		e.fails(want, "", "status")
+		if err := os.RemoveAll(filepath.Join(e.catalog, "patches")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.write(filepath.Join(e.patches(), "0001-a.patch"), "x")
+	e.write(filepath.Join(e.patches(), "0001-b.patch"), "x")
+	e.fails("same number", "", "status")
+}
+
+func TestRename(t *testing.T) {
+	e := newEnv(t)
+	e.write(filepath.Join(e.upstream, "skills/review/SKILL.md"), "---\r\ndescription: d\r\nname: \"review\"\r\n---\r\nname: body\r\n")
+	e.git("commit", "-qam", "crlf")
+	e.git("tag", "v1.1.0")
+	e.setCatalog(`"my-review": {"repository": "acme/skills", "path": "skills/review"}`)
+	e.ok("", "sync")
+	got := e.read(filepath.Join(e.home, ".agents/skills/my-review/SKILL.md"))
+	if want := "---\r\ndescription: d\r\nname: my-review\r\n---\r\nname: body\r\n"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	contains(t, e.ok("", "status"), "ok")
+}
+
+func TestDiffShowsLocalEdits(t *testing.T) {
+	e := newEnv(t)
+	e.ok("", "sync")
+	if out := e.ok("", "diff", "review"); out != "" {
+		t.Fatalf("got %q", out)
+	}
+	e.write(e.skill(), "---\nname: review\n---\nmine\n")
+	out := e.ok("", "diff", "review")
+	contains(t, out, "--- locked/review/SKILL.md")
+	contains(t, out, "-one\n+mine")
+}
+
+func TestUpstreamDSStoreIsIgnored(t *testing.T) {
+	e := newEnv(t)
+	e.write(filepath.Join(e.upstream, "skills/review/.DS_Store"), "junk")
+	e.release("two", "v2.0.0")
+	e.ok("", "sync")
+	contains(t, e.ok("", "status"), "ok")
 }

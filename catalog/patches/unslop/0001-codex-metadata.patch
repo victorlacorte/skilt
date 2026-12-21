@@ -1,0 +1,11 @@
+diff --git b/agents/openai.yaml b/agents/openai.yaml
+new file mode 100644
+index 0000000..0d1b04b
+--- /dev/null
++++ b/agents/openai.yaml
+@@ -0,0 +1,5 @@
++interface:
++  display_name: "Unslop"
++  short_description: "Cut AI tells from any writing"
++policy:
++  allow_implicit_invocation: false
