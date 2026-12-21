@@ -35,3 +35,7 @@ The key in `catalog.json` is the installed name. If it differs from upstream,
 skilt rewrites `name:` in `SKILL.md`. Changing the key of an existing entry makes
 it a new skill: rename its patch directory too, and expect it to be locked again
 at the latest version.
+
+## License
+
+[MIT](LICENSE)
